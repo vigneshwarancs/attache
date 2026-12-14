@@ -1,0 +1,10 @@
+/bin/
+coverage.out
+*.test
+# local state: never commit a vault, ledger or passphrase
+*.enc
+*.enc.lock
+*.jsonl
+.attache/
+/attache.yaml
+.passphrase

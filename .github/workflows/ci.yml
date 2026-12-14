@@ -1,0 +1,62 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        go: ['1.21', '1.23']
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: ${{ matrix.go }}
+          cache: true
+
+      - name: gofmt
+        run: |
+          out=$(gofmt -l ./cmd ./internal)
+          if [ -n "$out" ]; then echo "gofmt needed:"; echo "$out"; exit 1; fi
+
+      - name: vet
+        run: go vet ./...
+
+      - name: test
+        run: go test -race -count=1 ./...
+
+  smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.23'
+          cache: true
+
+      # The shipped template must work end to end: answers are signed and
+      # verify, a floor-breaching question is refused, the ledger verifies.
+      - name: init, ask, verify
+        run: |
+          go build -o attache ./cmd/attache
+          export ATTACHE_PASSPHRASE='ci passphrase, not a secret'
+          ./attache init --policy p.yaml --state-dir ./state
+          ./attache vault set --policy p.yaml dob 1994-03-02
+          ./attache vault set --policy p.yaml country IN
+          ./attache ask --policy p.yaml --as airline-xyz 'age >= 18' --out a.json
+          ./attache verify-answer --policy p.yaml a.json
+          set +e
+          ./attache ask --policy p.yaml --as airline-xyz 'country in [IN]'
+          code=$?
+          set -e
+          if [ "$code" != 2 ]; then echo "FAIL: expected a refusal (exit 2), got $code"; exit 1; fi
+          ./attache verify --policy p.yaml
+          if grep -q 1994 state/vault.enc; then echo "FAIL: plaintext in the vault"; exit 1; fi
