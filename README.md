@@ -29,22 +29,58 @@ What it needs:  "Is the passenger over 18?"
 ```
 
 Answering the predicate instead of the value is the obvious fix. It is also
-**not enough**, and this is the part almost every design gets wrong:
+**not enough**, and this is the part almost every design gets wrong. Every
+question below is a harmless yes/no that a per-question allowlist would
+approve. `attache probe` runs this attacker against your own policy, on a
+throwaway broker with a synthetic secret:
 
-```
-dob < 1995-01-01?   yes
-dob < 1960-01-01?   no
-dob < 1977-07-02?   no
-dob < 1986-04-02?   no
-…                   ← every question is a harmless yes/no
+```console
+$ attache probe --attr dob --value 1994-03-02 --no-audit
+adversary  adaptive, allowed every operator on dob
+secret     dob = 1994-03-02 (synthetic; your vault is not opened)
+audit      off — allowlist only, every question permitted
+
+#   QUESTION          ANSWER  STILL POSSIBLE
+1   dob < 1963-06-25  false   23185 days
+2   dob < 1995-03-21  true    11592 days
+3   dob < 1979-05-08  false   5796 days
+…
+13  dob < 1994-03-05  true    5 days
+14  dob < 1994-03-02  false   3 days
+15  dob < 1994-03-03  true    1 day
+
+after 15 questions the attacker knows: dob == 1994-03-02 (1 day)
+RECOVERED  the exact value — the policy's floor of 365 days would have stopped this
 ```
 
-Sixteen innocent-looking questions binary-search a birth date out of a
-126-year range. A per-question allowlist approves every one of them.
-Attaché's test suite runs exactly this attack against an allowlist-only
-configuration and recovers the exact date in ≤ 17 questions; against the
-default policy, the same attacker is stopped with at least a year of
-uncertainty left (`TestBinarySearchAttackHitsFloor`).
+Fifteen innocent questions, one birth date. Now the same attacker against
+Attaché's audit:
+
+```console
+$ attache probe --attr dob --value 1994-03-02
+adversary  adaptive, allowed every operator on dob
+secret     dob = 1994-03-02 (synthetic; your vault is not opened)
+audit      on — floor 365 days
+
+#  QUESTION                               ANSWER   STILL POSSIBLE
+1  dob < 1963-06-25                       false    23185 days
+2  dob < 1995-03-21                       true     11592 days
+3  dob < 1979-05-08                       false    5796 days
+4  dob < 1987-04-14                       false    2898 days
+5  dob < 1991-04-02                       false    1449 days
+6  dob < 1993-03-26                       false    725 days
+7  dob < 1994-03-23                       REFUSED  a yes would leave 362 days possible, below the floor of 365 days
+8  dob == 1994-03-23                      REFUSED  a yes would leave 1 day possible, below the floor of 365 days
+9  dob between 1993-03-26 and 1993-09-23  REFUSED  a yes would leave 182 days possible, below the floor of 365 days
+
+after 9 questions the attacker knows: dob between 1993-03-26 and 1995-03-20 (725 days)
+FLOOR HELD  725 days still possible (floor 365 days)
+```
+
+The attacker is stopped two years wide, and switching tactics — a direct
+guess, a narrow window — gets nowhere. The probe goes through the same code
+path as real questions; `TestFloorHoldsAgainstBisection` runs it on every
+attribute type, including secrets at the edges of their domains.
 
 ## What it does
 
@@ -385,11 +421,13 @@ standard library.
 | `internal/ledger` | Hash-chained, signed, append-only log |
 | `internal/sign` | Answer envelopes |
 | `internal/broker` | The one path every question takes |
+| `internal/probe` | Adaptive adversaries run against a throwaway broker |
 
 ## Roadmap
 
-- **v0.1 (this release)** — engine, CLI, encrypted vault, signed answers and ledger.
-- **v0.2** — `attache probe`: run the binary-search adversary against your own policy and watch the floor hold; HTTP API with per-counterparty tokens; MCP server so real agents can ask.
+- **v0.1** — engine, CLI, encrypted vault, signed answers and ledger.
+- **v0.1.1 (this release)** — `attache probe`: attack your own policy and watch the floor hold.
+- **v0.2** — HTTP API with per-counterparty tokens; MCP server so real agents can ask.
 - **v0.3** — A2A agent card and skill; joint floors across attributes.
 - **Later** — issuer-bound answers (BBS+ / ZK predicate proofs); remote witness for rollback protection.
 

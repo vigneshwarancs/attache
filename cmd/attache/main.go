@@ -47,6 +47,8 @@ func main() {
 		err = cmdVerify(args)
 	case "verify-answer":
 		err = cmdVerifyAnswer(args)
+	case "probe":
+		err = cmdProbe(args)
 	case "pubkey":
 		err = cmdPubkey(args)
 	case "version", "--version", "-v":
@@ -91,6 +93,11 @@ Usage:
 
   attache budget [--policy FILE] [--as <counterparty>]
       Show what has been disclosed and how much headroom each attribute has.
+
+  attache probe [--policy FILE] --attr <attribute> [--value V] [--no-audit]
+      Run an adaptive attacker against your policy's floor, on a throwaway
+      broker with a synthetic secret. --no-audit shows the same attack
+      against an allowlist-only broker.
 
   attache log tail [--policy FILE] [-n 20]
   attache log show [--policy FILE] <seq>

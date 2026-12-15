@@ -33,6 +33,8 @@ run ask --as airline-xyz 'country in [IN, US]'
 run ask --as airline-xyz 'dob == 1994-03-02'
 run ask --as recruiter-bot 'salary between 1200000 and 1800000'
 run ask --as recruiter-bot 'salary between 1400000 and 1600000'
+run probe --attr dob --value 1994-03-02 --no-audit
+run probe --attr dob --value 1994-03-02
 run budget
 run log tail
 run verify

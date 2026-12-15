@@ -59,4 +59,8 @@ jobs:
           set -e
           if [ "$code" != 2 ]; then echo "FAIL: expected a refusal (exit 2), got $code"; exit 1; fi
           ./attache verify --policy p.yaml
+          ./attache probe --policy p.yaml --attr dob | tee probe.txt
+          grep -q 'FLOOR HELD' probe.txt
+          ./attache probe --policy p.yaml --attr dob --no-audit | tee naive.txt
+          grep -q 'RECOVERED' naive.txt
           if grep -q 1994 state/vault.enc; then echo "FAIL: plaintext in the vault"; exit 1; fi

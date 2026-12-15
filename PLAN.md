@@ -18,7 +18,11 @@
   - Policy uses top-level `vault:` / `ledger:` paths and `answers.ttl`.
     Counterparty tokens move to Phase 3 with the HTTP API.
   - Added `init --state-dir` and `scripts/demo.sh`.
-- **Phase 2 (`attache probe`)**, **Phase 3 (HTTP + MCP)** — next.
+- **Phase 2 — done** (2026-12-14). `attache probe` drives the real broker on
+  a throwaway vault/ledger with a synthetic secret and an adversary allowed
+  every operator: bisection for dates/ints, halving for enums, a direct
+  question for bools, then a guess and a narrow window after a refusal.
+- **Phase 3 (HTTP + MCP)** — next.
 
 Sibling to [Airlock](../airlock): Airlock governs what your agent sends to
 **the model**; Attaché governs what your agent tells **other agents**.

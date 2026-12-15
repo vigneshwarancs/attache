@@ -17,6 +17,7 @@ import (
 	"github.com/vigneshwarancs/attache/internal/broker"
 	"github.com/vigneshwarancs/attache/internal/ledger"
 	"github.com/vigneshwarancs/attache/internal/policy"
+	"github.com/vigneshwarancs/attache/internal/probe"
 	"github.com/vigneshwarancs/attache/internal/sign"
 	"github.com/vigneshwarancs/attache/internal/vault"
 )
@@ -474,5 +475,78 @@ func cmdPubkey(args []string) error {
 		return err
 	}
 	fmt.Print(string(b))
+	return nil
+}
+
+// ---- probe ------------------------------------------------------------------
+
+func cmdProbe(args []string) error {
+	fl := flag.NewFlagSet("probe", flag.ContinueOnError)
+	policyPath := fl.String("policy", defaultPolicy, "policy file")
+	attr := fl.String("attr", "", "base attribute to attack (required)")
+	value := fl.String("value", "", "synthetic secret (default: random within the domain)")
+	noAudit := fl.Bool("no-audit", false, "attack an allowlist-only broker (floor 1) for comparison")
+	flags, pos := splitFlags(args, map[string]bool{"no-audit": true})
+	if err := fl.Parse(flags); err != nil {
+		return err
+	}
+	if *attr == "" && len(pos) == 1 {
+		*attr = pos[0]
+	}
+	if *attr == "" {
+		return errors.New("usage: attache probe --attr <attribute> [--value V] [--no-audit]")
+	}
+	pol, err := loadPolicy(*policyPath)
+	if err != nil {
+		return err
+	}
+	now := time.Now()
+	if *value == "" {
+		if *value, err = probe.RandomValue(pol, *attr, now); err != nil {
+			return err
+		}
+	}
+	rep, err := probe.Run(pol, probe.Options{Attr: *attr, Value: *value, Audit: !*noAudit, Now: now})
+	if err != nil {
+		return err
+	}
+
+	a := rep.Attr
+	mode := fmt.Sprintf("on — floor %s", a.FormatSize(rep.Floor))
+	if !rep.Audit {
+		mode = "off — allowlist only, every question permitted"
+	}
+	fmt.Printf("adversary  adaptive, allowed every operator on %s\n", a.Name)
+	fmt.Printf("secret     %s = %s (synthetic; your vault is not opened)\n", a.Name, rep.Secret)
+	fmt.Printf("audit      %s\n\n", mode)
+
+	tw := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(tw, "#\tQUESTION\tANSWER\tSTILL POSSIBLE")
+	for i, s := range rep.Steps {
+		ans, left := "REFUSED", s.Reason
+		if s.Answered {
+			ans, left = strconv.FormatBool(s.Answer), a.FormatSize(s.Remaining)
+		}
+		fmt.Fprintf(tw, "%d\t%s\t%s\t%s\n", i+1, s.Question, ans, left)
+	}
+	if err := tw.Flush(); err != nil {
+		return err
+	}
+
+	questions := "questions"
+	if rep.Asked() == 1 {
+		questions = "question"
+	}
+	fmt.Printf("\nafter %d %s the attacker knows: %s (%s)\n", rep.Asked(), questions, rep.Known, a.FormatSize(rep.Remaining))
+	switch {
+	case !rep.Consistent:
+		return errors.New("internal error: the attacker's knowledge excludes the secret")
+	case rep.Recovered() && rep.Floor > 1:
+		fmt.Printf("RECOVERED  the exact value — the policy's floor of %s would have stopped this\n", a.FormatSize(rep.Floor))
+	case rep.Held():
+		fmt.Printf("FLOOR HELD  %s still possible (floor %s)\n", a.FormatSize(rep.Remaining), a.FormatSize(rep.Floor))
+	default:
+		fmt.Printf("FLOOR BREACHED  %s left, floor %s\n", a.FormatSize(rep.Remaining), a.FormatSize(rep.Floor))
+	}
 	return nil
 }
